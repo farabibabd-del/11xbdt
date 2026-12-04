@@ -24,7 +24,6 @@ export default function AdminLayout() {
   const { isAdmin, logoutAdmin, deposits, withdrawals, registrations, referralCodes, games } = useAppContext();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
   if (!isAdmin && location.pathname !== '/admin') {
     return <Navigate to="/admin" replace />;
   }
