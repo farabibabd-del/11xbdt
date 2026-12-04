@@ -59,10 +59,21 @@ export default function AdminWithdrawals() {
     );
   };
 
+  const getReferralCode = (req: WithdrawalRequest) => {
+    if (req.referralCode?.trim()) return req.referralCode.trim();
+    const lower = req.username.trim().toLowerCase();
+    const match = registrations.find(
+      (r) => (r.usernameLower || r.username.trim().toLowerCase()) === lower && Boolean(r.referralCode?.trim())
+    );
+    return match?.referralCode?.trim() || '';
+  };
+
   const filteredWithdrawals = withdrawals.filter((req) => {
+    const refCode = getReferralCode(req).toLowerCase();
     const matchesSearch =
       req.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
       req.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      refCode.includes(searchTerm.toLowerCase()) ||
       req.receivingNumber.includes(searchTerm) ||
       (req.gamingId && req.gamingId.toLowerCase().includes(searchTerm.toLowerCase()));
 
@@ -157,7 +168,7 @@ export default function AdminWithdrawals() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
           <input
             type="text"
-            placeholder="ইউজারনেম, আইডি বা গ্রহণের নম্বর দিয়ে খুঁজুন..."
+            placeholder="ইউজারনেম, আইডি, নম্বর বা রেফার কোড দিয়ে খুঁজুন..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-white/10 bg-[#14161f] text-xs sm:text-sm text-white placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#FFCC00]"
@@ -197,6 +208,7 @@ export default function AdminWithdrawals() {
               <tr>
                 <th className="py-3.5 px-3.5">উইথড্র আইডি</th>
                 <th className="py-3.5 px-3.5">ইউজারনেম</th>
+                <th className="py-3.5 px-3.5">রেফার কোড</th>
                 <th className="py-3.5 px-3.5">উত্তোলনের পরিমাণ</th>
                 <th className="py-3.5 px-3.5">মেথড ও গ্রহণের নম্বর</th>
                 <th className="py-3.5 px-3.5">গ্রাহকের নোট</th>
@@ -208,12 +220,14 @@ export default function AdminWithdrawals() {
             <tbody className="divide-y divide-white/10">
               {filteredWithdrawals.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-10 text-gray-400 text-sm">
+                  <td colSpan={9} className="text-center py-10 text-gray-400 text-sm">
                     কোনো উত্তোলন অনুরোধ পাওয়া যায়নি
                   </td>
                 </tr>
               ) : (
-                filteredWithdrawals.map((req) => (
+                filteredWithdrawals.map((req) => {
+                  const refCode = getReferralCode(req);
+                  return (
                   <tr key={req.id} className="hover:bg-white/[0.03] transition-colors">
                     <td className="py-3.5 px-3.5 font-mono font-bold text-[#FFCC00] whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
@@ -245,6 +259,15 @@ export default function AdminWithdrawals() {
                           <Trash2 size={13} />
                         </button>
                       </div>
+                    </td>
+                    <td className="py-3.5 px-3.5 font-mono text-xs whitespace-nowrap">
+                      {refCode ? (
+                        <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/25 text-purple-300 font-bold">
+                          {refCode}
+                        </span>
+                      ) : (
+                        <span className="text-gray-500">নেই</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-3.5 font-black text-red-400 text-sm sm:text-base whitespace-nowrap">
                       ৳{req.amount.toLocaleString()}
@@ -351,7 +374,8 @@ export default function AdminWithdrawals() {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -465,6 +489,13 @@ export default function AdminWithdrawals() {
                     <span className="text-white font-semibold">{req.gamingId}</span>
                   </div>
                 )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400">রেফারেল কোড:</span>
+                  <span className="font-mono font-bold text-purple-300">
+                    {getReferralCode(req) || 'নেই'}
+                  </span>
+                </div>
 
                 {req.note && (
                   <div className="flex items-start justify-between gap-2">

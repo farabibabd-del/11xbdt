@@ -47,31 +47,33 @@ export async function sendTelegramMessage(
 
 export function formatDepositTelegramMessage(dep: DepositRequest): string {
   const formattedDate = new Date(dep.date).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' });
-  return `🟢 <b>নতুন ডিপোজিট অনুরোধ (MASTERBDT)</b>
+  return `🟢 <b>নতুন ডিপোজিট অনুরোধ (11XBDT)</b>
 ━━━━━━━━━━━━━━━━━━━━
 🆔 <b>রিকোয়েস্ট আইডি:</b> <code>${dep.id}</code>
 👤 <b>ইউজারনেম:</b> ${dep.username}
+🎟️ <b>রেফারেল কোড:</b> ${dep.referralCode || 'নেই'}
 💵 <b>পরিমাণ:</b> ৳${dep.amount}
 💳 <b>পেমেন্ট মাধ্যম:</b> ${dep.paymentMethod}
 📱 <b>সেন্ডার নাম্বার:</b> <code>${dep.senderNumber}</code>
 🧾 <b>TrxID:</b> <code>${dep.transactionId || 'N/A'}</code>
 ⏰ <b>সময়:</b> ${formattedDate}
 ━━━━━━━━━━━━━━━━━━━━
-<i>(MASTERBDT গেমিং পোর্টাল থেকে প্রেরিত)</i>`;
+<i>(11XBDT গেমিং পোর্টাল থেকে প্রেরিত)</i>`;
 }
 
 export function formatWithdrawalTelegramMessage(wd: WithdrawalRequest): string {
   const formattedDate = new Date(wd.date).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' });
-  return `🔴 <b>নতুন উত্তোলন (উইথড্র) অনুরোধ (MASTERBDT)</b>
+  return `🔴 <b>নতুন উত্তোলন (উইথড্র) অনুরোধ (11XBDT)</b>
 ━━━━━━━━━━━━━━━━━━━━
 🆔 <b>রিকোয়েস্ট আইডি:</b> <code>${wd.id}</code>
 👤 <b>ইউজারনেম:</b> ${wd.username}
+🎟️ <b>রেফারেল কোড:</b> ${wd.referralCode || 'নেই'}
 💵 <b>পরিমাণ:</b> ৳${wd.amount}
 💳 <b>পেমেন্ট মাধ্যম:</b> ${wd.paymentMethod}
 📱 <b>রিসিভিং নাম্বার:</b> <code>${wd.receivingNumber}</code>
 ⏰ <b>সময়:</b> ${formattedDate}
 ━━━━━━━━━━━━━━━━━━━━
-<i>(MASTERBDT গেমিং পোর্টাল থেকে প্রেরিত)</i>`;
+<i>(11XBDT গেমিং পোর্টাল থেকে প্রেরিত)</i>`;
 }
 
 export function formatRegistrationTelegramMessage(reg: UserRegistration): string {

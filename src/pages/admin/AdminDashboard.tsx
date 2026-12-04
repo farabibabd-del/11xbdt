@@ -60,6 +60,15 @@ export default function AdminDashboard() {
     };
   };
 
+  const getUserReferralCode = (username: string, explicitCode?: string) => {
+    if (explicitCode?.trim()) return explicitCode.trim();
+    const lower = username.trim().toLowerCase();
+    const match = registrations.find(
+      (r) => (r.usernameLower || r.username.trim().toLowerCase()) === lower && Boolean(r.referralCode?.trim())
+    );
+    return match?.referralCode?.trim() || '';
+  };
+
   const handleDeleteSingle = async () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
@@ -376,6 +385,11 @@ export default function AdminDashboard() {
                       )}
                     </span>
                   </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5">
+                    <span className="text-purple-300 font-mono truncate">
+                      রেফার: {getUserReferralCode(dep.username, dep.referralCode) || 'নেই'}
+                    </span>
+                  </div>
                 </div>
               ))
             ) : (
@@ -446,6 +460,11 @@ export default function AdminDashboard() {
                     <span className="text-gray-300 truncate">
                       <span className="text-gray-400">{wd.paymentMethod}: </span>
                       <span className="font-mono font-bold text-white">{wd.receivingNumber}</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5">
+                    <span className="text-purple-300 font-mono truncate">
+                      রেফার: {getUserReferralCode(wd.username, wd.referralCode) || 'নেই'}
                     </span>
                   </div>
                 </div>

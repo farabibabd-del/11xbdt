@@ -8,6 +8,7 @@
         "id": { "type": "string", "description": "Unique Request ID, e.g. DEP-12345" },
         "username": { "type": "string", "description": "Gaming username" },
         "gamingId": { "type": "string", "description": "Optional gaming ID" },
+        "referralCode": { "type": "string", "description": "Referral code under which the user registered" },
         "amount": { "type": "number", "description": "Deposit amount in BDT" },
         "paymentMethod": { "type": "string", "description": "Payment method (bKash, Nagad, Rocket, Bank Deposit)" },
         "senderNumber": { "type": "string", "description": "Sender mobile or bank account number" },
@@ -25,6 +26,7 @@
         "id": { "type": "string", "description": "Unique Request ID, e.g. WD-12345" },
         "username": { "type": "string", "description": "Gaming username" },
         "gamingId": { "type": "string", "description": "Optional gaming ID" },
+        "referralCode": { "type": "string", "description": "Referral code under which the user registered" },
         "amount": { "type": "number", "description": "Withdrawal amount in BDT" },
         "paymentMethod": { "type": "string", "description": "Payment method (bKash, Nagad, Rocket, Bank Deposit)" },
         "receivingNumber": { "type": "string", "description": "Receiving mobile or bank account number" },
@@ -72,6 +74,10 @@
         "bankBranch": { "type": "string" },
         "bankAccountName": { "type": "string" },
         "whatsappNumber": { "type": "string" },
+        "supportWhatsappNumber": { "type": "string" },
+        "whatsappNotificationsEnabled": { "type": "boolean" },
+        "whatsappCallMeBotApiKey": { "type": "string" },
+        "whatsappWebhookUrl": { "type": "string" },
         "instructions": { "type": "string" },
         "googleSheetId": { "type": "string" },
         "googleSheetTitle": { "type": "string" },
@@ -140,6 +146,19 @@
         "items": { "type": "array", "description": "List of managed game entries" },
         "updatedAt": { "type": "string", "format": "date-time" }
       }
+    },
+    "AdminAuthSettings": {
+      "title": "AdminAuthSettings",
+      "description": "Admin panel login credentials (username + salted SHA-256 password hash)",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "usernameLower": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "salt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "usernameLower", "salt", "passwordHash", "updatedAt"]
     }
   },
   "firestore": {
@@ -174,6 +193,10 @@
     "/settings/games": {
       "schema": { "$ref": "#/entities/GameSettings" },
       "description": "Home page managed games catalog"
+    },
+    "/settings/admin_auth": {
+      "schema": { "$ref": "#/entities/AdminAuthSettings" },
+      "description": "Admin panel login username and salted password hash"
     },
     "/domain_databases/{domainKey}": {
       "schema": { "$ref": "#/entities/DomainDatabaseConfig" },

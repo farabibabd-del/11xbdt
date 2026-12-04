@@ -4,16 +4,17 @@ import { CONFIG } from '../config';
  * Format phone number to international WhatsApp format (e.g., 88017XXXXXXXX)
  */
 export function formatWhatsAppNumber(phone?: string): string {
-  if (!phone) {
-    phone = CONFIG.CONTACT_NUMBER || "8801700000000";
-  }
+  const raw = (phone || '').trim() || CONFIG.CONTACT_NUMBER || '8801700000000';
   // Remove non-digit characters
-  let cleaned = phone.replace(/\D/g, '');
+  let cleaned = raw.replace(/\D/g, '');
+  if (cleaned.startsWith('00')) {
+    cleaned = cleaned.slice(2);
+  }
   // If starts with 01..., add Bangladesh country code 88
   if (cleaned.startsWith('01')) {
     cleaned = '88' + cleaned;
   }
-  return cleaned;
+  return cleaned || '8801700000000';
 }
 
 export function createWhatsAppUrl(targetPhone: string, message: string): string {

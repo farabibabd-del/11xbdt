@@ -8,6 +8,7 @@ import {
   onSnapshot, 
   query, 
   orderBy,
+  where,
   getDoc,
   getDocFromServer,
   getDocs,
@@ -17,13 +18,19 @@ import { db } from '../lib/firebase';
 import { DepositRequest, WithdrawalRequest, UserRegistration, VerifiedUser, ReferralCode, PaymentSettings, TutorialVideo, ManagedGame } from '../types';
 import { CONFIG } from '../config';
 import { DEFAULT_MANAGED_GAMES } from '../data/featuredGames';
-import { createWhatsAppUrl, formatWhatsAppNumber, openWhatsAppMessage } from '../utils/whatsapp';
+import { createWhatsAppUrl, formatWhatsAppNumber } from '../utils/whatsapp';
 import { 
   sendTelegramMessage, 
   formatDepositTelegramMessage, 
   formatWithdrawalTelegramMessage, 
   formatRegistrationTelegramMessage 
 } from '../services/telegramService';
+import {
+  sendWhatsAppNotification,
+  formatDepositWhatsAppMessage,
+  formatWithdrawalWhatsAppMessage,
+  formatRegistrationWhatsAppMessage,
+} from '../services/whatsappService';
 import { formatDhakaTime, postToAppsScriptWebhook } from '../services/googleSheetsService';
 
 interface AppContextType {
@@ -59,12 +66,14 @@ interface AppContextType {
   verifyUsernameOnServer: (username: string) => Promise<{
     verified: boolean;
     canonicalUsername?: string;
+    referralCode?: string;
     source?: 'registration' | 'verified_list';
     reason?: 'not_found' | 'pending' | 'rejected' | 'error';
   }>;
   verifyPasswordOnServer: (password: string) => Promise<{
     verified: boolean;
     matchedUsername?: string;
+    referralCode?: string;
     multipleMatches?: boolean;
     source?: 'registration' | 'verified_list';
     reason?: 'not_found' | 'pending' | 'rejected' | 'error';
@@ -139,7 +148,14 @@ const DEFAULT_TUTORIALS: TutorialVideo[] = [
 ];
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem('admin_panel_authenticated') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [fullSyncEnabled, setFullSyncEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const p = window.location.pathname;
@@ -184,6 +200,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     bankActive: true,
     whatsappNumber: CONFIG.CONTACT_NUMBER,
     supportWhatsappNumber: CONFIG.CONTACT_NUMBER,
+    whatsappNotificationsEnabled: true,
+    whatsappCallMeBotApiKey: '',
+    whatsappWebhookUrl: '',
     mainSiteUrl: CONFIG.MAIN_SITE_URL,
     newsTickerText: 'দীর্ঘ সময়ের জন্য বিশ্বাস যোগ্য সাইট 11xbdt.live ✅ দ্রুত ও নিরাপদ ডিপোজিট এবং উইথড্র সেবা ২৪/৭ চালু রয়েছে • যেকোনো সহায়তার জন্য অফিসিয়াল হোয়াটসঅ্যাপ সাপোর্টে যোগাযোগ করুন।',
     homeBanners: ['', '', '', '', ''],
@@ -376,61 +395,111 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const loginAdmin = () => setIsAdmin(true);
   const logoutAdmin = () => setIsAdmin(false);
 
+  const lookupLocalReferralCode = (rawUsername: string): string => {
+    const targetLower = rawUsername.trim().toLowerCase();
+    if (!targetLower) return '';
+    const matches = registrations.filter(
+      r =>
+        ((r.usernameLower || r.username.trim().toLowerCase()) === targetLower) &&
+        Boolean(r.referralCode?.trim())
+    );
+    if (matches.length === 0) return '';
+    const approved = matches.find(r => r.status === 'Approved');
+    return (approved?.referralCode || matches[0]?.referralCode || '').trim();
+  };
+
+  const resolveReferralCodeByUsername = async (rawUsername: string): Promise<string> => {
+    const localCode = lookupLocalReferralCode(rawUsername);
+    if (localCode) return localCode;
+
+    const targetLower = rawUsername.trim().toLowerCase();
+    if (!targetLower) return '';
+
+    try {
+      const q = query(collection(db, 'registrations'), where('usernameLower', '==', targetLower));
+      let snap;
+      try {
+        snap = await getDocsFromServer(q);
+      } catch {
+        snap = await getDocs(q);
+      }
+
+      const matched: UserRegistration[] = [];
+      snap.forEach(docSnap => {
+        const d = docSnap.data() as UserRegistration;
+        if (d.referralCode?.trim()) matched.push(d);
+      });
+
+      if (matched.length === 0) {
+        let allSnap;
+        try {
+          allSnap = await getDocsFromServer(collection(db, 'registrations'));
+        } catch {
+          allSnap = await getDocs(collection(db, 'registrations'));
+        }
+        allSnap.forEach(docSnap => {
+          const d = docSnap.data() as UserRegistration;
+          if (
+            (d.usernameLower || d.username?.trim().toLowerCase()) === targetLower &&
+            d.referralCode?.trim()
+          ) {
+            matched.push(d);
+          }
+        });
+      }
+
+      if (matched.length === 0) return '';
+      const approved = matched.find(r => r.status === 'Approved');
+      return (approved?.referralCode || matched[0]?.referralCode || '').trim();
+    } catch {
+      return '';
+    }
+  };
+
+  const triggerWhatsAppAutoNotify = (
+    message: string,
+    event: 'deposit' | 'withdrawal' | 'registration',
+    payload: Record<string, unknown>
+  ) => {
+    if (paymentSettings?.whatsappNotificationsEnabled === false) return;
+    const phone = paymentSettings?.whatsappNumber?.trim() || '';
+    const apiKey = paymentSettings?.whatsappCallMeBotApiKey?.trim() || '';
+    const webhookUrl = paymentSettings?.whatsappWebhookUrl?.trim() || '';
+    if (!webhookUrl && (!phone || !apiKey)) return;
+
+    sendWhatsAppNotification(
+      message,
+      { phone, apiKey, webhookUrl },
+      { event, payload }
+    ).catch(err => console.warn('WhatsApp notification failed:', err));
+  };
+
   // Helper WhatsApp message builders
   const getWhatsAppUrlForDeposit = (dep: DepositRequest) => {
-    const formattedDate = new Date(dep.date).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' });
-    const msg = 
-`💰 *নতুন ডিপোজিট অনুরোধ*
-----------------------------------
-🆔 *রিকোয়েস্ট আইডি:* ${dep.id}
-👤 *ইউজারনেম:* ${dep.username}
-💵 *পরিমাণ:* ৳${dep.amount}
-💳 *পেমেন্ট মাধ্যম:* ${dep.paymentMethod}
-📱 *সেন্ডার নাম্বার:* ${dep.senderNumber}
-🧾 *TrxID:* ${dep.transactionId || 'N/A'}
-⏰ *সময়:* ${formattedDate}
-----------------------------------
-(World9999 গেমিং পোর্টাল থেকে প্রেরিত)`;
+    const referralCode = dep.referralCode?.trim() || lookupLocalReferralCode(dep.username);
+    const msg = formatDepositWhatsAppMessage({ ...dep, referralCode });
     return createWhatsAppUrl(targetWhatsApp, msg);
   };
 
   const getWhatsAppUrlForWithdrawal = (wd: WithdrawalRequest) => {
-    const formattedDate = new Date(wd.date).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' });
-    const msg = 
-`💸 *নতুন উত্তোলন (উইথড্র) অনুরোধ*
-----------------------------------
-🆔 *রিকোয়েস্ট আইডি:* ${wd.id}
-👤 *ইউজারনেম:* ${wd.username}
-💵 *পরিমাণ:* ৳${wd.amount}
-💳 *পেমেন্ট মাধ্যম:* ${wd.paymentMethod}
-📱 *রিসিভিং নাম্বার:* ${wd.receivingNumber}
-⏰ *সময়:* ${formattedDate}
-----------------------------------
-(World9999 গেমিং পোর্টাল থেকে প্রেরিত)`;
+    const referralCode = wd.referralCode?.trim() || lookupLocalReferralCode(wd.username);
+    const msg = formatWithdrawalWhatsAppMessage({ ...wd, referralCode });
     return createWhatsAppUrl(targetWhatsApp, msg);
   };
 
   const getWhatsAppUrlForRegistration = (reg: UserRegistration) => {
-    const formattedDate = new Date(reg.date).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' });
-    const msg = 
-`📝 *নতুন রেজিস্ট্রেশন অনুরোধ*
-----------------------------------
-🆔 *রেজিস্ট্রেশন আইডি:* ${reg.id}
-👤 *ইউজারনেম:* ${reg.username}
-📱 *মোবাইল নম্বর:* ${reg.mobile}
-🔑 *পাসওয়ার্ড:* ${reg.password || 'N/A'}
-🎟️ *রেফারেল কোড:* ${reg.referralCode || 'নেই'}
-⏰ *সময়:* ${formattedDate}
-----------------------------------
-(World9999 গেমিং পোর্টাল থেকে প্রেরিত)`;
+    const msg = formatRegistrationWhatsAppMessage(reg);
     return createWhatsAppUrl(targetWhatsApp, msg);
   };
 
   // Add Deposit
   const addDeposit = async (req: Omit<DepositRequest, 'id' | 'status' | 'date'>): Promise<string> => {
     const id = `DEP-${Math.floor(10000 + Math.random() * 90000)}`;
+    const resolvedReferralCode =
+      req.referralCode?.trim() || (await resolveReferralCodeByUsername(req.username));
     const newReq: DepositRequest = {
       ...req,
+      ...(resolvedReferralCode ? { referralCode: resolvedReferralCode } : {}),
       id,
       status: 'Pending',
       date: new Date().toISOString()
@@ -446,7 +515,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       console.error('Failed to save deposit to Firestore:', err);
     }
 
-    // Note: Do not auto-open WhatsApp for deposit; user stays in app to view status
     // Send Telegram Notification
     if (
       paymentSettings?.telegramNotificationsEnabled !== false &&
@@ -458,6 +526,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         chatId: paymentSettings.telegramChatId
       }).catch(err => console.warn('Telegram notification failed:', err));
     }
+
+    // Send Automatic Background WhatsApp Notification (if configured)
+    triggerWhatsAppAutoNotify(
+      formatDepositWhatsAppMessage(newReq),
+      'deposit',
+      newReq as unknown as Record<string, unknown>
+    );
 
     // 24/7 Google Apps Script Auto-Sync Webhook (if configured)
     if (paymentSettings?.googleAppsScriptEnabled && paymentSettings?.googleAppsScriptUrl) {
@@ -503,8 +578,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // Add Withdrawal
   const addWithdrawal = async (req: Omit<WithdrawalRequest, 'id' | 'status' | 'date'>): Promise<string> => {
     const id = `WD-${Math.floor(10000 + Math.random() * 90000)}`;
+    const resolvedReferralCode =
+      req.referralCode?.trim() || (await resolveReferralCodeByUsername(req.username));
     const newReq: WithdrawalRequest = {
       ...req,
+      ...(resolvedReferralCode ? { referralCode: resolvedReferralCode } : {}),
       id,
       status: 'Pending',
       date: new Date().toISOString()
@@ -520,7 +598,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       console.error('Failed to save withdrawal to Firestore:', err);
     }
 
-    // Note: Do not auto-open WhatsApp for withdrawal; user stays in app to view status
     // Send Telegram Notification
     if (
       paymentSettings?.telegramNotificationsEnabled !== false &&
@@ -532,6 +609,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         chatId: paymentSettings.telegramChatId
       }).catch(err => console.warn('Telegram notification failed:', err));
     }
+
+    // Send Automatic Background WhatsApp Notification (if configured)
+    triggerWhatsAppAutoNotify(
+      formatWithdrawalWhatsAppMessage(newReq),
+      'withdrawal',
+      newReq as unknown as Record<string, unknown>
+    );
 
     // 24/7 Google Apps Script Auto-Sync Webhook (if configured)
     if (paymentSettings?.googleAppsScriptEnabled && paymentSettings?.googleAppsScriptUrl) {
@@ -597,7 +681,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       console.error('Failed to save registration to Firestore:', err);
     }
 
-    // Note: Do not auto-open WhatsApp for registration; user stays on site to view verification progress.
     // Send Telegram Notification
     if (
       paymentSettings?.telegramNotificationsEnabled !== false &&
@@ -609,6 +692,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         chatId: paymentSettings.telegramChatId
       }).catch(err => console.warn('Telegram notification failed:', err));
     }
+
+    // Send Automatic Background WhatsApp Notification (if configured)
+    triggerWhatsAppAutoNotify(
+      formatRegistrationWhatsAppMessage(newReq),
+      'registration',
+      newReq as unknown as Record<string, unknown>
+    );
 
     return id;
   };
@@ -858,6 +948,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return {
             verified: true as const,
             canonicalUsername: approvedReg.username,
+            referralCode: approvedReg.referralCode || '',
             source: 'registration' as const
           };
         }
@@ -880,7 +971,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (localRegs.length > 0) {
         const approvedReg = localRegs.find(r => r.status === 'Approved');
         if (approvedReg) {
-          return { verified: true as const, canonicalUsername: approvedReg.username, source: 'registration' as const };
+          return {
+            verified: true as const,
+            canonicalUsername: approvedReg.username,
+            referralCode: approvedReg.referralCode || '',
+            source: 'registration' as const
+          };
         }
         const hasPending = localRegs.some(r => r.status === 'Pending');
         return {
@@ -930,6 +1026,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return {
             verified: true as const,
             matchedUsername: approvedRegs[0].username,
+            referralCode: approvedRegs[0].referralCode || '',
             multipleMatches: uniqueUsernames.size > 1,
             source: 'registration' as const
           };
@@ -974,6 +1071,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return {
             verified: true as const,
             matchedUsername: approvedRegs[0].username,
+            referralCode: approvedRegs[0].referralCode || '',
             multipleMatches: uniqueUsernames.size > 1,
             source: 'registration' as const
           };

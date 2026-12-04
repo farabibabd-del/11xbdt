@@ -4,6 +4,7 @@ export interface DepositRequest {
   id: string;
   username: string;
   gamingId?: string;
+  referralCode?: string;
   amount: number;
   paymentMethod: string;
   senderNumber: string;
@@ -17,6 +18,7 @@ export interface WithdrawalRequest {
   id: string;
   username: string;
   gamingId?: string;
+  referralCode?: string;
   amount: number;
   paymentMethod: string;
   receivingNumber: string;
@@ -87,6 +89,9 @@ export interface PaymentSettings {
 
   whatsappNumber?: string;
   supportWhatsappNumber?: string;
+  whatsappNotificationsEnabled?: boolean;
+  whatsappCallMeBotApiKey?: string;
+  whatsappWebhookUrl?: string;
   telegramBotToken?: string;
   telegramChatId?: string;
   telegramNotificationsEnabled?: boolean;

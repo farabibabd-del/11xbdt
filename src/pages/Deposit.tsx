@@ -18,6 +18,7 @@ export default function Deposit() {
   const [verifyInput, setVerifyInput] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifiedUsername, setVerifiedUsername] = useState<string | null>(null);
+  const [verifiedReferralCode, setVerifiedReferralCode] = useState<string>('');
   const [verifyError, setVerifyError] = useState<{ type: 'not_found' | 'pending' | 'rejected' | 'empty' | 'error'; checkedName?: string } | null>(null);
   
   const [formData, setFormData] = useState({
@@ -51,10 +52,12 @@ export default function Deposit() {
       const res = await verifyUsernameOnServer(trimmed);
       if (res.verified && res.canonicalUsername) {
         setVerifiedUsername(res.canonicalUsername);
+        setVerifiedReferralCode(res.referralCode || '');
         setFormData(prev => ({ ...prev, username: res.canonicalUsername! }));
         toast.success(`ভেরিফাই সফল! স্বাগতম ${res.canonicalUsername}`);
       } else {
         setVerifiedUsername(null);
+        setVerifiedReferralCode('');
         const reason = res.reason || 'not_found';
         setVerifyError({ type: reason, checkedName: trimmed });
         toast.error(
@@ -75,6 +78,7 @@ export default function Deposit() {
 
   const handleResetVerification = () => {
     setVerifiedUsername(null);
+    setVerifiedReferralCode('');
     setVerifyError(null);
     setFormData(prev => ({ ...prev, username: '' }));
   };
@@ -109,6 +113,7 @@ export default function Deposit() {
       const depPayload = {
         username: verifiedUsername,
         gamingId: formData.gamingId || 'N/A',
+        ...(verifiedReferralCode ? { referralCode: verifiedReferralCode } : {}),
         paymentMethod: formData.paymentMethod,
         amount: Number(formData.amount),
         senderNumber: formData.senderNumber,
@@ -521,16 +526,15 @@ export default function Deposit() {
 
           <div className="space-y-3">
             {lastDepData && (
-              <button
-                onClick={() => {
-                  const waUrl = getWhatsAppUrlForDeposit(lastDepData);
-                  window.open(waUrl, '_blank', 'noopener,noreferrer');
-                }}
+              <a
+                href={getWhatsAppUrlForDeposit(lastDepData)}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full bg-[#25D366] hover:bg-[#20ba59] text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 text-sm md:text-base transition-colors shadow-sm"
               >
                 <MessageCircle size={20} />
                 WhatsApp-এ তথ্য পাঠান
-              </button>
+              </a>
             )}
 
             <Button 

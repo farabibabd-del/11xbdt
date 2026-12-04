@@ -36,6 +36,7 @@ export default function Withdraw() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [isPasswordVerified, setIsPasswordVerified] = useState(false);
   const [verifiedAccountName, setVerifiedAccountName] = useState<string | null>(null);
+  const [verifiedReferralCode, setVerifiedReferralCode] = useState<string>('');
   const [verifyError, setVerifyError] = useState<{
     type: 'not_found' | 'pending' | 'rejected' | 'empty' | 'error';
   } | null>(null);
@@ -70,6 +71,7 @@ export default function Withdraw() {
       if (res.verified) {
         setIsPasswordVerified(true);
         setVerifiedAccountName(res.matchedUsername || null);
+        setVerifiedReferralCode(res.referralCode || '');
         if (res.matchedUsername) {
           setFormData((prev) => ({ ...prev, username: res.matchedUsername! }));
         }
@@ -81,6 +83,7 @@ export default function Withdraw() {
       } else {
         setIsPasswordVerified(false);
         setVerifiedAccountName(null);
+        setVerifiedReferralCode('');
         const reason = res.reason || 'not_found';
         setVerifyError({ type: reason });
         toast.error(
@@ -102,6 +105,7 @@ export default function Withdraw() {
   const handleResetVerification = () => {
     setIsPasswordVerified(false);
     setVerifiedAccountName(null);
+    setVerifiedReferralCode('');
     setVerifyPasswordInput('');
     setVerifyError(null);
     setFormData((prev) => ({ ...prev, username: '' }));
@@ -138,6 +142,7 @@ export default function Withdraw() {
       const wdPayload = {
         username: formData.username.trim(),
         gamingId: 'N/A',
+        ...(verifiedReferralCode ? { referralCode: verifiedReferralCode } : {}),
         paymentMethod: formData.paymentMethod,
         amount: Number(formData.amount),
         receivingNumber: formData.receivingNumber,
@@ -436,16 +441,15 @@ export default function Withdraw() {
 
           <div className="space-y-3">
             {lastWdData && (
-              <button
-                onClick={() => {
-                  const waUrl = getWhatsAppUrlForWithdrawal(lastWdData);
-                  window.open(waUrl, '_blank', 'noopener,noreferrer');
-                }}
+              <a
+                href={getWhatsAppUrlForWithdrawal(lastWdData)}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full bg-[#25D366] hover:bg-[#20ba59] text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 text-sm md:text-base transition-colors shadow-sm"
               >
                 <MessageCircle size={20} />
                 WhatsApp-এ তথ্য পাঠান
-              </button>
+              </a>
             )}
 
             <Button 

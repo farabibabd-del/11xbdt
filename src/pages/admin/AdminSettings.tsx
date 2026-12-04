@@ -19,13 +19,17 @@ import {
   ExternalLink,
   Film,
   Building2,
-  CreditCard
+  CreditCard,
+  MessageCircle
 } from 'lucide-react';
 import { sendTelegramMessage } from '../../services/telegramService';
+import { sendWhatsAppNotification } from '../../services/whatsappService';
+import { createWhatsAppUrl } from '../../utils/whatsapp';
 import { BrandLogo } from '../../components/brand/BrandLogo';
 import { GatewayLogo } from '../../components/payment/GatewayLogos';
 import { GoogleSheetsSyncWidget } from '../../components/google/GoogleSheetsSyncWidget';
 import { DatabaseSwitcherCard } from '../../components/admin/DatabaseSwitcherCard';
+import { AdminCredentialsCard } from '../../components/admin/AdminCredentialsCard';
 import defaultDepositBanner from '../../assets/images/casino_deposit_bg_1789667599162.jpg.jpg';
 import defaultWithdrawBanner from '../../assets/images/withdraw_banner_1789668490734.jpg.jpeg';
 import { DEFAULT_HOME_BANNERS } from '../../data/defaultHomeBanners';
@@ -107,6 +111,9 @@ export default function AdminSettings() {
       bankName: paymentSettings.bankName || '',
       bankBranch: paymentSettings.bankBranch || '',
       bankAccountName: paymentSettings.bankAccountName || '',
+      whatsappNotificationsEnabled: paymentSettings.whatsappNotificationsEnabled !== false,
+      whatsappCallMeBotApiKey: paymentSettings.whatsappCallMeBotApiKey || '',
+      whatsappWebhookUrl: paymentSettings.whatsappWebhookUrl || '',
     });
   }, [paymentSettings]);
 
@@ -295,6 +302,41 @@ export default function AdminSettings() {
   };
 
   const [isTestingTelegram, setIsTestingTelegram] = useState(false);
+  const [isTestingWhatsApp, setIsTestingWhatsApp] = useState(false);
+
+  const handleTestWhatsApp = async () => {
+    const phone = (formData.whatsappNumber || '').trim();
+    const apiKey = (formData.whatsappCallMeBotApiKey || '').trim();
+    const webhookUrl = (formData.whatsappWebhookUrl || '').trim();
+
+    if (!phone && !webhookUrl) {
+      toast.error('দয়া করে প্রথমে অ্যাডমিন WhatsApp নম্বর দিন');
+      return;
+    }
+    if (!apiKey && !webhookUrl) {
+      toast.error('অটো WhatsApp নোটিফিকেশনের জন্য CallMeBot API Key অথবা Webhook URL দিন');
+      return;
+    }
+
+    setIsTestingWhatsApp(true);
+    const toastId = toast.loading('WhatsApp-এ টেস্ট মেসেজ পাঠানো হচ্ছে...');
+    try {
+      const res = await sendWhatsAppNotification(
+        `✅ *11XBDT WhatsApp অটো নোটিফিকেশন সফলভাবে চালু হয়েছে!*\n----------------------------------\n🎟️ *রেফারেল কোড (নমুনা):* TEST-AGENT\n⏰ *সময়:* ${new Date().toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' })}\n----------------------------------\nএখন থেকে প্রতিটি নতুন ডিপোজিট, উইথড্র ও রেজিস্ট্রেশন রিকোয়েস্ট রেফারেল কোডসহ সরাসরি আপনার WhatsApp-এ চলে আসবে।`,
+        { phone, apiKey, webhookUrl },
+        { event: 'test', payload: { test: true } }
+      );
+      if (res.success) {
+        toast.success(res.message || 'WhatsApp-এ টেস্ট নোটিফিকেশন পাঠানো হয়েছে!', { id: toastId });
+      } else {
+        toast.error(res.message || 'WhatsApp মেসেজ পাঠানো যায়নি', { id: toastId });
+      }
+    } catch (e: any) {
+      toast.error(`এরর: ${e?.message || 'সমস্যা হয়েছে'}`, { id: toastId });
+    } finally {
+      setIsTestingWhatsApp(false);
+    }
+  };
 
   const handleTestTelegram = async () => {
     if (!formData.telegramBotToken || !formData.telegramChatId) {
@@ -305,12 +347,12 @@ export default function AdminSettings() {
     const toastId = toast.loading('টেলিগ্রামে টেস্ট বার্তা পাঠানো হচ্ছে...');
     try {
       const res = await sendTelegramMessage(
-        `✅ <b>MASTERBDT টেলিগ্রাম নোটিফিকেশন সফলভাবে সক্রিয় হয়েছে!</b>
+        `✅ <b>11XBDT টেলিগ্রাম নোটিফিকেশন সফলভাবে সক্রিয় হয়েছে!</b>
 
-🎉 আপনার সাইটের সকল নতুন ডিপোজিট, উইথড্র এবং রেজিস্ট্রেশন সংক্রান্ত নোটিফিকেশন এখন রিয়েল-টাইমে এখানে চলে আসবে।
+🎉 আপনার সাইটের সকল নতুন ডিপোজিট, উইথড্র এবং রেজিস্ট্রেশন সংক্রান্ত নোটিফিকেশন এখন রেফারেল কোডসহ রিয়েল-টাইমে এখানে চলে আসবে।
 
 ⏰ সময়: ${new Date().toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' })}
-🌐 সিস্টেম: MASTERBDT পেমেন্ট হাব`,
+🌐 সিস্টেম: 11XBDT পেমেন্ট হাব`,
         {
           botToken: formData.telegramBotToken,
           chatId: formData.telegramChatId
@@ -354,6 +396,9 @@ export default function AdminSettings() {
         maximumDeposit: Number(formData.maximumDeposit) || 25000,
         whatsappNumber: formData.whatsappNumber || '',
         supportWhatsappNumber: formData.supportWhatsappNumber || '',
+        whatsappNotificationsEnabled: formData.whatsappNotificationsEnabled !== false,
+        whatsappCallMeBotApiKey: (formData.whatsappCallMeBotApiKey || '').trim(),
+        whatsappWebhookUrl: (formData.whatsappWebhookUrl || '').trim(),
         registrationBannerUrl: formData.registrationBannerUrl || '',
         depositBannerUrl: formData.depositBannerUrl || '',
         depositPageTitle: formData.depositPageTitle || '',
@@ -413,6 +458,9 @@ export default function AdminSettings() {
       {/* 1-Click Database Switcher Card (Change Firebase DB without cPanel) */}
       <DatabaseSwitcherCard />
 
+      {/* Admin Username & Password Change Card */}
+      <AdminCredentialsCard />
+
       {/* Google Sheets Live Auto-Sync Card (Independent from main settings form) */}
       <GoogleSheetsSyncWidget variant="full" />
 
@@ -455,23 +503,7 @@ export default function AdminSettings() {
               />
             </div>
 
-            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-4">
-              <label className="block text-xs font-bold text-emerald-400 mb-1">
-                অ্যাডমিন WhatsApp নম্বর (নোটিফিকেশন প্রাপ্তির জন্য)
-              </label>
-              <p className="text-[11px] text-gray-400 mb-2">
-                ইউজাররা সাইটে কোনো সাবমিট করলে স্বয়ংক্রিয়ভাবে এই নম্বরে তথ্য যাবে।
-              </p>
-              <input
-                type="text"
-                placeholder="যেমন: 017XXXXXXXX বা 88017XXXXXXXX"
-                value={formData.whatsappNumber || ''}
-                onChange={(e) => setFormData({ ...formData, whatsappNumber: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-500/30 bg-black/40 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all"
-              />
-            </div>
-
-            <div className="bg-[#FFCC00]/5 border border-[#FFCC00]/20 rounded-xl p-4">
+            <div className="bg-[#FFCC00]/5 border border-[#FFCC00]/20 rounded-xl p-4 md:col-span-2">
               <label className="block text-xs font-bold text-[#FFCC00] mb-1">
                 মেইন সাইট লিংক (Main Site URL)
               </label>
@@ -480,7 +512,7 @@ export default function AdminSettings() {
               </p>
               <input
                 type="text"
-                placeholder="যেমন: https://masterbdt.com/"
+                placeholder="যেমন: https://11xbdt.live/"
                 value={formData.mainSiteUrl || ''}
                 onChange={(e) => setFormData({ ...formData, mainSiteUrl: e.target.value })}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#FFCC00]/30 bg-black/40 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-[#FFCC00] transition-all"
@@ -505,6 +537,142 @@ export default function AdminSettings() {
           </div>
         </div>
 
+        {/* WhatsApp Instant Auto Notifications Card */}
+        <div className="bg-[#14161f] border border-emerald-500/25 rounded-2xl p-6 space-y-5 shadow-lg relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full blur-2xl pointer-events-none" />
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-3">
+            <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+              <div className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                <MessageCircle size={14} />
+              </div>
+              <span>২. WhatsApp অটো নোটিফিকেশন (WhatsApp Bot Alert)</span>
+            </h3>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none bg-black/30 px-3 py-1.5 rounded-xl border border-white/10">
+              <input
+                type="checkbox"
+                checked={formData.whatsappNotificationsEnabled !== false}
+                onChange={(e) => setFormData({ ...formData, whatsappNotificationsEnabled: e.target.checked })}
+                className="w-4 h-4 text-emerald-500 rounded border-gray-600 bg-gray-800 focus:ring-emerald-400"
+              />
+              <span className="text-xs font-semibold text-gray-200">
+                WhatsApp নোটিফিকেশন {formData.whatsappNotificationsEnabled !== false ? '🟢 চালু' : '🔴 বন্ধ'}
+              </span>
+            </label>
+          </div>
+
+          <p className="text-xs text-gray-300 leading-relaxed">
+            কোনো ব্যবহারকারী <span className="text-emerald-400 font-bold">ডিপোজিট</span>, <span className="text-red-400 font-bold">উইথড্র</span> বা <span className="text-amber-400 font-bold">রেজিস্ট্রেশন</span> করলে ইউজারের <span className="text-purple-300 font-bold">রেফারেল কোড সহ</span> স্বয়ংক্রিয়ভাবে আপনার WhatsApp নম্বরে মেসেজ যাবে (ফ্রি CallMeBot API Key অথবা Custom Webhook দিয়ে)।
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-emerald-400">
+                অ্যাডমিন WhatsApp নম্বর (আন্তর্জাতিক ফরম্যাট)
+              </label>
+              <input
+                type="text"
+                placeholder="যেমন: 88017XXXXXXXX বা 017XXXXXXXX"
+                value={formData.whatsappNumber || ''}
+                onChange={(e) => setFormData({ ...formData, whatsappNumber: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-500/30 bg-black/40 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all placeholder:text-gray-600"
+              />
+              <span className="text-[11px] text-gray-400 block">
+                যে WhatsApp নম্বরে আপনি নোটিফিকেশন পেতে চান
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-emerald-400">
+                CallMeBot API Key (ফ্রি অটো মেসেজের জন্য)
+              </label>
+              <input
+                type="text"
+                placeholder="যেমন: 1234567"
+                value={formData.whatsappCallMeBotApiKey || ''}
+                onChange={(e) => setFormData({ ...formData, whatsappCallMeBotApiKey: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-500/30 bg-black/40 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all placeholder:text-gray-600"
+              />
+              <span className="text-[11px] text-gray-400 block">
+                শুধু নম্বর দিলে সরাসরি চ্যাট বাটন কাজ করবে; ব্যাকগ্রাউন্ডে অটো মেসেজ পেতে API Key দিন
+              </span>
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="block text-xs font-bold text-emerald-300">
+                কাস্টম WhatsApp Webhook URL (ঐচ্ছিক — UltraMsg / GreenAPI / Make / n8n)
+              </label>
+              <input
+                type="text"
+                placeholder="https://... (থাকলে Webhook দিয়ে মেসেজ যাবে)"
+                value={formData.whatsappWebhookUrl || ''}
+                onChange={(e) => setFormData({ ...formData, whatsappWebhookUrl: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-black/40 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all placeholder:text-gray-600"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-white/5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleTestWhatsApp}
+                disabled={isTestingWhatsApp || ((!formData.whatsappNumber || !formData.whatsappCallMeBotApiKey) && !formData.whatsappWebhookUrl)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 flex items-center gap-2 transition-all cursor-pointer active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+              >
+                <MessageCircle size={13} className={isTestingWhatsApp ? 'animate-bounce' : ''} />
+                {isTestingWhatsApp ? 'মেসেজ পাঠানো হচ্ছে...' : '📨 টেস্ট WhatsApp মেসেজ পাঠান'}
+              </button>
+
+              {formData.whatsappNumber && (
+                <a
+                  href={createWhatsAppUrl(
+                    formData.whatsappNumber,
+                    '✅ 11XBDT অ্যাডমিন WhatsApp কানেকশন প্রিভিউ টেস্ট'
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 border border-white/15 text-gray-200 flex items-center gap-1.5 transition"
+                >
+                  <ExternalLink size={12} />
+                  wa.me চ্যাট টেস্ট
+                </a>
+              )}
+            </div>
+
+            <span className="text-xs text-gray-400">
+              * টেস্ট সফল হলে নিচে <strong className="text-white">"সকল সেটিংস সেভ করুন"</strong> বাটনে চাপুন
+            </span>
+          </div>
+
+          <div className="bg-black/30 border border-white/10 rounded-xl p-3.5 space-y-2 text-xs">
+            <div className="font-bold text-gray-200 flex items-center gap-1.5">
+              <HelpCircle size={14} className="text-emerald-400" />
+              <span>ফ্রি WhatsApp অটো নোটিফিকেশন চালুর নিয়ম (৩০ সেকেন্ডে CallMeBot সেটআপ):</span>
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-gray-300 text-[11.5px] leading-relaxed">
+              <li>
+                CallMeBot অফিসিয়াল পেজ{' '}
+                <a
+                  href="https://www.callmebot.com/blog/free-api-whatsapp-messages/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-400 underline font-semibold"
+                >
+                  callmebot.com/blog/free-api-whatsapp-messages
+                </a>{' '}
+                থেকে বর্তমান সক্রিয় WhatsApp Bot নম্বরটি ফোনে সেভ করুন (যেমন <code className="text-emerald-300">+34 644 26 33 77</code>)।
+              </li>
+              <li>
+                আপনার অ্যাডমিন WhatsApp নম্বর থেকে ওই বট নম্বরে লিখুন: <code className="text-white bg-white/10 px-1.5 py-0.5 rounded">I allow callmebot to send me messages</code>
+              </li>
+              <li>বট সাথে সাথে আপনাকে একটি <strong>APIKEY</strong> রিপ্লাই দেবে — সেটি উপরের <strong>CallMeBot API Key</strong> ঘরে বসান।</li>
+              <li>এবার <strong>"টেস্ট WhatsApp মেসেজ পাঠান"</strong> বাটনে চাপুন এবং নিচে <strong>"সকল সেটিংস সেভ করুন"</strong> দিন!</li>
+            </ol>
+          </div>
+        </div>
+
         {/* Telegram Instant Notifications Card */}
         <div className="bg-[#14161f] border border-cyan-500/20 rounded-2xl p-6 space-y-5 shadow-lg relative overflow-hidden">
           <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/5 rounded-full blur-2xl pointer-events-none" />
@@ -514,7 +682,7 @@ export default function AdminSettings() {
               <div className="w-6 h-6 rounded-lg bg-cyan-500/10 text-cyan-400 flex items-center justify-center">
                 <Send size={14} />
               </div>
-              <span>২. টেলিগ্রাম অটো নোটিফিকেশন (Telegram Bot Alert)</span>
+              <span>৩. টেলিগ্রাম অটো নোটিফিকেশন (Telegram Bot Alert)</span>
             </h3>
             
             <label className="inline-flex items-center gap-2 cursor-pointer select-none bg-black/30 px-3 py-1.5 rounded-xl border border-white/10">

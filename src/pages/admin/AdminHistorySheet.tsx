@@ -20,6 +20,7 @@ interface LedgerRow {
   id: string;
   date: string;
   username: string;
+  referralCode: string;
   gamingId: string;
   paymentMethod: string;
   accountNumber: string;
@@ -29,10 +30,22 @@ interface LedgerRow {
 }
 
 export default function AdminHistorySheet() {
-  const { deposits, withdrawals } = useAppContext();
+  const { deposits, withdrawals, registrations } = useAppContext();
   const [activeTab, setActiveTab] = useState<SheetFilterTab>('all');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState('');
+
+  const referralByUser = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of registrations) {
+      const key = (r.usernameLower || r.username.trim().toLowerCase());
+      const code = r.referralCode?.trim();
+      if (key && code && (!map.has(key) || r.status === 'Approved')) {
+        map.set(key, code);
+      }
+    }
+    return map;
+  }, [registrations]);
 
   const allRows: LedgerRow[] = useMemo(() => {
     const depRows: LedgerRow[] = deposits.map((d) => ({
@@ -40,6 +53,7 @@ export default function AdminHistorySheet() {
       id: d.id,
       date: d.date,
       username: d.username,
+      referralCode: d.referralCode?.trim() || referralByUser.get(d.username.trim().toLowerCase()) || '-',
       gamingId: d.gamingId || '-',
       paymentMethod: d.paymentMethod,
       accountNumber: d.senderNumber,
@@ -53,6 +67,7 @@ export default function AdminHistorySheet() {
       id: w.id,
       date: w.date,
       username: w.username,
+      referralCode: w.referralCode?.trim() || referralByUser.get(w.username.trim().toLowerCase()) || '-',
       gamingId: w.gamingId || '-',
       paymentMethod: w.paymentMethod,
       accountNumber: w.receivingNumber,
@@ -64,7 +79,7 @@ export default function AdminHistorySheet() {
     return [...depRows, ...wdRows].sort(
       (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
     );
-  }, [deposits, withdrawals]);
+  }, [deposits, withdrawals, referralByUser]);
 
   const filteredRows = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -82,6 +97,7 @@ export default function AdminHistorySheet() {
       return (
         row.id.toLowerCase().includes(term) ||
         row.username.toLowerCase().includes(term) ||
+        row.referralCode.toLowerCase().includes(term) ||
         row.accountNumber.toLowerCase().includes(term) ||
         row.reference.toLowerCase().includes(term) ||
         row.paymentMethod.toLowerCase().includes(term)
@@ -141,6 +157,7 @@ export default function AdminHistorySheet() {
       'Request ID',
       'Date & Time',
       'Username',
+      'Referral Code',
       'Gaming ID',
       'Payment Method',
       'Number',
@@ -157,10 +174,11 @@ export default function AdminHistorySheet() {
     const lastDataRow = filteredRows.length + 1;
     const totalFormula =
       activeTab === 'all'
-        ? `=SUMIF(A2:A${lastDataRow},"Deposit",I2:I${lastDataRow})-SUMIF(A2:A${lastDataRow},"Withdrawal",I2:I${lastDataRow})`
-        : `=SUM(I2:I${lastDataRow})`;
+        ? `=SUMIF(A2:A${lastDataRow},"Deposit",J2:J${lastDataRow})-SUMIF(A2:A${lastDataRow},"Withdrawal",J2:J${lastDataRow})`
+        : `=SUM(J2:J${lastDataRow})`;
 
     const totalRow = [
+      '',
       '',
       '',
       '',
@@ -181,6 +199,7 @@ export default function AdminHistorySheet() {
           r.id,
           new Date(r.date).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' }),
           r.username,
+          r.referralCode,
           r.gamingId,
           r.paymentMethod,
           `'${r.accountNumber}`,
@@ -258,7 +277,7 @@ export default function AdminHistorySheet() {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
           <input
             type="text"
-            placeholder="ইউজারনেম, আইডি, TrxID বা মোবাইল নম্বর দিয়ে খুঁজুন..."
+            placeholder="ইউজারনেম, আইডি, TrxID, রেফার কোড বা মোবাইল নম্বর দিয়ে খুঁজুন..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/10 bg-[#14161f] text-sm text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#FFCC00]"
@@ -311,6 +330,7 @@ export default function AdminHistorySheet() {
                 <th className="py-3 px-3 border-r border-white/5">আইডি</th>
                 <th className="py-3 px-3 border-r border-white/5">তারিখ ও সময়</th>
                 <th className="py-3 px-3 border-r border-white/5">ইউজারনেম</th>
+                <th className="py-3 px-3 border-r border-white/5">রেফার কোড</th>
                 <th className="py-3 px-3 border-r border-white/5">মেথড</th>
                 <th className="py-3 px-3 border-r border-white/5">নম্বর</th>
                 <th className="py-3 px-3 border-r border-white/5">TrxID / নোট</th>
@@ -321,7 +341,7 @@ export default function AdminHistorySheet() {
             <tbody className="divide-y divide-white/5">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="text-center py-12 text-gray-400">
+                  <td colSpan={11} className="text-center py-12 text-gray-400">
                     কোনো লেনদেন রেকর্ড পাওয়া যায়নি
                   </td>
                 </tr>
@@ -358,6 +378,15 @@ export default function AdminHistorySheet() {
                     </td>
                     <td className="py-2.5 px-3 border-r border-white/5 font-bold text-white">
                       {row.username}
+                    </td>
+                    <td className="py-2.5 px-3 border-r border-white/5 font-mono text-purple-300">
+                      {row.referralCode !== '-' ? (
+                        <span className="px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/25 font-bold">
+                          {row.referralCode}
+                        </span>
+                      ) : (
+                        <span className="text-gray-500">-</span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 border-r border-white/5 text-gray-300">
                       {row.paymentMethod}
@@ -402,7 +431,7 @@ export default function AdminHistorySheet() {
             {filteredRows.length > 0 && (
               <tfoot>
                 <tr className="bg-[#FFCC00]/10 border-t-2 border-[#FFCC00]/40 font-black text-xs">
-                  <td colSpan={8} className="py-3 px-3 border-r border-white/10 text-right text-[#FFCC00] uppercase tracking-wider">
+                  <td colSpan={9} className="py-3 px-3 border-r border-white/10 text-right text-[#FFCC00] uppercase tracking-wider">
                     {activeTab === 'all'
                       ? 'TOTAL NET AMOUNT (মোট নেট হিসাব):'
                       : activeTab === 'deposit'

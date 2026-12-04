@@ -50,12 +50,23 @@ export default function AdminDeposits() {
     );
   };
 
+  const getReferralCode = (req: DepositRequest) => {
+    if (req.referralCode?.trim()) return req.referralCode.trim();
+    const lower = req.username.trim().toLowerCase();
+    const match = registrations.find(
+      (r) => (r.usernameLower || r.username.trim().toLowerCase()) === lower && Boolean(r.referralCode?.trim())
+    );
+    return match?.referralCode?.trim() || '';
+  };
+
   const filteredDeposits = deposits.filter((req) => {
     const trx = (req.transactionId || '').toLowerCase();
+    const refCode = getReferralCode(req).toLowerCase();
     const matchesSearch =
       req.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
       req.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       trx.includes(searchTerm.toLowerCase()) ||
+      refCode.includes(searchTerm.toLowerCase()) ||
       req.senderNumber.includes(searchTerm) ||
       (req.gamingId && req.gamingId.toLowerCase().includes(searchTerm.toLowerCase()));
 
@@ -146,7 +157,7 @@ export default function AdminDeposits() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
           <input
             type="text"
-            placeholder="ইউজারনেম, আইডি, TrxID বা প্রেরকের নম্বর দিয়ে খুঁজুন..."
+            placeholder="ইউজারনেম, আইডি, TrxID, নম্বর বা রেফার কোড দিয়ে খুঁজুন..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-white/10 bg-[#14161f] text-xs sm:text-sm text-white placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-[#FFCC00]"
@@ -185,6 +196,7 @@ export default function AdminDeposits() {
               <tr>
                 <th className="py-3.5 px-3.5">ডিপোজিট আইডি</th>
                 <th className="py-3.5 px-3.5">ইউজারনেম</th>
+                <th className="py-3.5 px-3.5">রেফার কোড</th>
                 <th className="py-3.5 px-3.5">ডিপোজিট পরিমাণ</th>
                 <th className="py-3.5 px-3.5">মেথড ও প্রেরকের নম্বর</th>
                 <th className="py-3.5 px-3.5">ট্রানজেকশন আইডি (TrxID)</th>
@@ -196,12 +208,14 @@ export default function AdminDeposits() {
             <tbody className="divide-y divide-white/10">
               {filteredDeposits.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-10 text-gray-400 text-sm">
+                  <td colSpan={9} className="text-center py-10 text-gray-400 text-sm">
                     কোনো ডিপোজিট অনুরোধ পাওয়া যায়নি
                   </td>
                 </tr>
               ) : (
-                filteredDeposits.map((req) => (
+                filteredDeposits.map((req) => {
+                  const refCode = getReferralCode(req);
+                  return (
                   <tr key={req.id} className="hover:bg-white/[0.03] transition-colors">
                     <td className="py-3.5 px-3.5 font-mono font-bold text-[#FFCC00] whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
@@ -233,6 +247,15 @@ export default function AdminDeposits() {
                           <Trash2 size={13} />
                         </button>
                       </div>
+                    </td>
+                    <td className="py-3.5 px-3.5 font-mono text-xs whitespace-nowrap">
+                      {refCode ? (
+                        <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/25 text-purple-300 font-bold">
+                          {refCode}
+                        </span>
+                      ) : (
+                        <span className="text-gray-500">নেই</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-3.5 font-black text-emerald-400 text-sm sm:text-base whitespace-nowrap">
                       ৳{req.amount.toLocaleString()}
@@ -338,7 +361,8 @@ export default function AdminDeposits() {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -463,6 +487,13 @@ export default function AdminDeposits() {
                     <span className="text-white font-semibold">{req.gamingId}</span>
                   </div>
                 )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400">রেফারেল কোড:</span>
+                  <span className="font-mono font-bold text-purple-300">
+                    {getReferralCode(req) || 'নেই'}
+                  </span>
+                </div>
 
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
                   <span className="text-gray-400">আবেদনের সময়:</span>

@@ -664,6 +664,118 @@ async function startServer() {
     res.json({ proxied: true });
   });
 
+  const isSafeExternalHttpsUrl = (rawUrl: string): boolean => {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return false;
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '0.0.0.0' ||
+        host === '::1' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Server-side WhatsApp notification relay (CallMeBot / custom HTTPS webhook)
+  app.post('/__whatsapp_send', express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        phone?: string;
+        apiKey?: string;
+        webhookUrl?: string;
+        text?: string;
+        event?: string;
+        data?: Record<string, unknown>;
+      };
+
+      const cleanDigits = String(body.phone || '').replace(/\D/g, '');
+      const apiKey = String(body.apiKey || '').trim();
+      const webhookUrl = String(body.webhookUrl || '').trim();
+      const text = String(body.text || '').trim().slice(0, 4000);
+
+      if (!text) {
+        res.status(400).json({ success: false, message: 'মেসেজের লেখা খালি থাকতে পারবে না' });
+        return;
+      }
+
+      if (webhookUrl) {
+        if (!isSafeExternalHttpsUrl(webhookUrl)) {
+          res.status(400).json({ success: false, message: 'Webhook URL অবশ্যই একটি বৈধ পাবলিক HTTPS লিংক হতে হবে' });
+          return;
+        }
+        const whRes = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: cleanDigits,
+            to: cleanDigits,
+            text,
+            message: text,
+            body: text,
+            event: body.event || 'notification',
+            data: body.data || {},
+          }),
+        });
+        if (!whRes.ok) {
+          res.status(502).json({
+            success: false,
+            message: `Webhook সার্ভার থেকে ত্রুটি এসেছে (${whRes.status})`,
+          });
+          return;
+        }
+        res.json({ success: true, message: 'WhatsApp Webhook-এ মেসেজ পাঠানো হয়েছে!' });
+        return;
+      }
+
+      if (!cleanDigits || cleanDigits.length < 7 || cleanDigits.length > 16) {
+        res.status(400).json({ success: false, message: 'সঠিক অ্যাডমিন WhatsApp নম্বর দিন' });
+        return;
+      }
+      if (!apiKey) {
+        res.status(400).json({
+          success: false,
+          message: 'অটো WhatsApp মেসেজের জন্য CallMeBot API Key অথবা Webhook URL দিন',
+        });
+        return;
+      }
+
+      const phoneWithPlus = `+${cleanDigits}`;
+      const callMeBotUrl = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+        phoneWithPlus
+      )}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(apiKey)}`;
+
+      const cmRes = await fetch(callMeBotUrl, { method: 'GET' });
+      const cmText = (await cmRes.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+      if (!cmRes.ok || /(invalid|not registered|wrong apikey|error|paused|banned)/i.test(cmText)) {
+        res.status(400).json({
+          success: false,
+          message: cmText ? `CallMeBot এরর: ${cmText.slice(0, 180)}` : 'CallMeBot API Key বা নম্বর সঠিক নয়',
+        });
+        return;
+      }
+
+      res.json({ success: true, message: 'WhatsApp-এ মেসেজ সফলভাবে পাঠানো হয়েছে!' });
+    } catch (err: any) {
+      res.status(502).json({
+        success: false,
+        message: err?.message || 'WhatsApp সার্ভারে সংযোগ করা যায়নি',
+      });
+    }
+  });
+
   // Self-destroying service worker cleanup so any old Workbox SW stops hijacking /
   const swKillSwitch = `
     self.addEventListener('install', function () { self.skipWaiting(); });
